@@ -16,13 +16,17 @@ xlim <- 0.04
 x_breaks_by <- 0.01
 
 sg_to_plot <- c(
-  all                   = "All patients",
-  age_70_or_older       = "Age ≥ 70",
-  age_under_70          = "Age < 70",
-  high_base_mbp         = "Initial MAP ≥ 65",
-  low_base_mbp          = "Initial MAP < 65",
-  acute_coronary_syndrome = "ACS",
-  septic_shock          = "Septic shock"
+  all                       = "All patients",
+  age_70_or_older           = "Age ≥ 70",
+  age_under_70              = "Age < 70",
+  age_65_or_older           = "Age ≥ 65",
+  age_under_65              = "Age < 65",
+  high_base_mbp             = "Initial MAP ≥ 65",
+  low_base_mbp              = "Initial MAP < 65",
+  acute_coronary_syndrome   = "ACS",
+  septic_shock              = "Septic shock",
+  admission_2019_or_earlier = "ICU admission ≤ 2019",
+  admission_2020_or_later   = "ICU admission ≥ 2020"
 )
 
 load(paste0(output_dir, date, "_gformula_ci_", time_window_width, "hr_", cov_order_label, "_", sg, ".RData"))

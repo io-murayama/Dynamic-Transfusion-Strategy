@@ -34,7 +34,7 @@ options(
 
 data_dir   <- './data/'
 output_dir <- './output/'
-date       <- '20251011'
+date       <- '20261018'
 
 set.seed(813)
 followup_length   <- 28        # followup期間（日）
@@ -51,13 +51,17 @@ ram_use_frac  <- 0.7          # 利用するRAMの割合
 expand_factor <- 80           # 処理中に膨らむ分（中間オブジェクトなど）を見込む係数
 
 subgroup_filters  <- rlang::quos(
-  all                     = (TRUE),
-  age_70_or_older         = (age >= 70),
-  age_under_70            = (age < 70),
-  high_base_mbp           = (mbp >= 65),
-  low_base_mbp            = (mbp < 65),
-  acute_coronary_syndrome = (acute_coronary_syndrome == 1),
-  septic_shock            = (septic_shock == 1)
+  all                       = (TRUE),
+  age_70_or_older           = (age >= 70),
+  age_under_70              = (age < 70),
+  age_65_or_older           = (age >= 65),
+  age_under_65              = (age < 65),
+  high_base_mbp             = (mbp >= 65),
+  low_base_mbp              = (mbp < 65),
+  acute_coronary_syndrome   = (acute_coronary_syndrome == 1),
+  septic_shock              = (septic_shock == 1),
+  admission_2019_or_earlier = (icu_admission_year <= 2019),
+  admission_2020_or_later   = (icu_admission_year >= 2020)
 )
 
 # flags
@@ -81,6 +85,13 @@ if (length(sg_idx) == 0) {
   stop("Error: --sg must be followed by a subgroup name.")
 } else {
   chosen_sg <- args[sg_idx + 1]
+}
+
+if (!(chosen_sg %in% names(subgroup_filters))) {
+  stop(sprintf(
+    "Error: unknown subgroup '%s'. Available: %s",
+    chosen_sg, paste(names(subgroup_filters), collapse = ", ")
+  ))
 }
 
 if ("--time-window-width" %in% args) {            # sensitivity analysis用(時間幅の変更)
@@ -152,9 +163,18 @@ bootstrap_by_icu <- function(df) {
 }
 
 single_imputation <- function(df) {
+  # transfusion_* は script 8 の記述用に前処理で保持しているだけであり、
+  # 共変量ではないため Amelia とその下流（g-formula 全体）から除外する。
+  # サブグループによっては分散ゼロとなり Amelia がエラーになるため、ここで落とす。
+  df <- df %>%
+    select(-any_of(c(
+      "transfusion_rbc", "transfusion_whole_blood",
+      "transfusion_rbc_ml", "transfusion_whole_blood_ml"
+    )))
+
   # 補完対象列
   target_cols <- c(
-    'bt', 'hr', 'rr', 'mbp', 'spo2', 'hemoglobin', 'ph', 'lactate'
+    'bt', 'hr', 'rr', 'mbp', 'spo2', 'hemoglobin', 'pt_inr', 'ph', 'lactate'
   )
   # 以下のbinary variableは定義上欠損し得ない
   # 'noradrenaline', 'adrenaline', 'vasopressin', 'dopamine',
@@ -257,7 +277,7 @@ get_gformula_pooled_model <- function(df, followup_length, time_window_width){
   static_vars       <- c("age", "I(age^2)", "female", "hospital_id",
                          "infection","trauma","circulatory","digestive","neoplasms",
                          "neurological","external_causes","respiratory","others",
-                         "acute_coronary_syndrome","septic_shock")
+                         "acute_coronary_syndrome","septic_shock","surgery")
   time_varying_vars <- c("bt",         "I(bt^2)",
                          "hr",         "I(hr^2)",
                          "rr",         "I(rr^2)",
@@ -265,6 +285,7 @@ get_gformula_pooled_model <- function(df, followup_length, time_window_width){
                          "spo2",       "I(spo2^2)",
                          "ph",         "I(ph^2)",
                          "hemoglobin", "I(hemoglobin^2)",
+                         "pt_inr",     "I(pt_inr^2)",
                          "lactate",    "I(lactate^2)")
   cum_vars          <- c("num_blood_transfusion","I(num_blood_transfusion^2)",
                          "pct_noradrenaline","pct_adrenaline","pct_dopamine",
@@ -354,8 +375,8 @@ run_gformula_simulation <- function(df_boot, interventions,
     "icu_stay_id", "time_window_index", "icu_death", "icu_discharge_alive",
     "age","female","infection", "trauma", "circulatory", "digestive", "neoplasms",
     "neurological", "external_causes", "respiratory", "others",
-    "hospital_id","acute_coronary_syndrome","septic_shock",
-    "bt","hr","rr","mbp","spo2","ph","hemoglobin","lactate",
+    "hospital_id","acute_coronary_syndrome","septic_shock","surgery",
+    "bt","hr","rr","mbp","spo2","ph","hemoglobin","pt_inr","lactate",
     "noradrenaline","adrenaline","dopamine","vasopressin","label_mechanical_ventilation","label_blood_transfusion"
   )
   
@@ -378,7 +399,7 @@ run_gformula_simulation <- function(df_boot, interventions,
   basecovs <- c("age", "female","hospital_id",
                 "infection", "trauma", "circulatory", "digestive", "neoplasms",
                 "neurological", "external_causes", "respiratory", "others",
-                "acute_coronary_syndrome", "septic_shock")
+                "acute_coronary_syndrome", "septic_shock", "surgery")
   
   if (chosen_sg %in% basecovs) {
     basecovs <- setdiff(basecovs, chosen_sg)
@@ -391,10 +412,10 @@ run_gformula_simulation <- function(df_boot, interventions,
     message(sprintf("[run_gformula_simulation] chosen_sg='%s' は basecovs に存在しません。除外せずに実行。", chosen_sg))
   }
 
-  covnames_fwd  <- c("bt", "hr", "rr", "mbp", "spo2", "ph", 
-                    "hemoglobin", "lactate", "noradrenaline", "adrenaline", 
+  covnames_fwd  <- c("bt", "hr", "rr", "mbp", "spo2", "ph",
+                    "hemoglobin", "pt_inr", "lactate", "noradrenaline", "adrenaline",
                     "dopamine", "vasopressin", "label_mechanical_ventilation", "label_blood_transfusion")
-  covtypes_fwd  <- c("normal", "normal", "normal","normal", "normal", "normal","normal", "normal",
+  covtypes_fwd  <- c("normal", "normal", "normal", "normal", "normal", "normal", "normal", "normal", "normal",
                      "binary", "binary", "binary", "binary", "binary", "binary")
 
   covnames <- if (use_cov_inv) {
@@ -412,7 +433,7 @@ run_gformula_simulation <- function(df_boot, interventions,
   y_static_vars       <- c("age", "I(age^2)", "female", "hospital_id",
                           "infection", "trauma", "circulatory", "digestive", "neoplasms",
                           "neurological", "external_causes", "respiratory", "others",
-                          "acute_coronary_syndrome", "septic_shock")
+                          "acute_coronary_syndrome", "septic_shock", "surgery")
   y_time_varying_vars <- c("bt",
                            "hr", "I(hr^2)",
                            "rr", "I(rr^2)",
@@ -420,9 +441,10 @@ run_gformula_simulation <- function(df_boot, interventions,
                            "spo2", "I(spo2^2)",
                            "ph", "I(ph^2)",
                            "hemoglobin", "I(hemoglobin^2)",
+                           "pt_inr", "I(pt_inr^2)",
                            "lactate", "I(lactate^2)",
                            "noradrenaline", "adrenaline", "dopamine", "vasopressin",
-                           "label_mechanical_ventilation", "label_blood_transfusion",                   
+                           "label_mechanical_ventilation", "label_blood_transfusion",
                            "lag1_label_blood_transfusion")
   y_time_vars         <- c("time_window_index", "I(time_window_index^2)", "I(time_window_index^3)")
   y_interaction_vars  <- c("infection:time_window_index",
@@ -459,14 +481,15 @@ run_gformula_simulation <- function(df_boot, interventions,
   l_static_vars       <- c("age", "I(age^2)", "female", "hospital_id",
                            "infection", "trauma", "circulatory", "digestive", "neoplasms",
                            "neurological", "external_causes", "respiratory", "others",
-                           "acute_coronary_syndrome", "septic_shock")
-  l_lagged_vars       <- c("lag1_bt", 
-                           "lag1_hr", "I(lag1_hr^2)", 
-                           "lag1_rr", "I(lag1_rr^2)", 
+                           "acute_coronary_syndrome", "septic_shock", "surgery")
+  l_lagged_vars       <- c("lag1_bt",
+                           "lag1_hr", "I(lag1_hr^2)",
+                           "lag1_rr", "I(lag1_rr^2)",
                            "lag1_mbp","I(lag1_mbp^2)",
                            "lag1_spo2","I(lag1_spo2^2)",
                            "lag1_ph","I(lag1_ph^2)",
                            "lag1_hemoglobin","I(lag1_hemoglobin^2)",
+                           "lag1_pt_inr","I(lag1_pt_inr^2)",
                            "lag1_lactate","I(lag1_lactate^2)",
                            "lag1_noradrenaline","lag1_adrenaline","lag1_dopamine","lag1_vasopressin",
                            "lag1_label_mechanical_ventilation","lag1_label_blood_transfusion")
@@ -480,6 +503,7 @@ run_gformula_simulation <- function(df_boot, interventions,
                            "spo2", "I(spo2^2)",
                            "ph", "I(ph^2)",
                            "hemoglobin", "I(hemoglobin^2)",
+                           "pt_inr", "I(pt_inr^2)",
                            "lactate", "I(lactate^2)",
                            "noradrenaline", "adrenaline", "dopamine", "vasopressin",
                            "label_mechanical_ventilation")
@@ -510,12 +534,13 @@ run_gformula_simulation <- function(df_boot, interventions,
     spo2                         = c(l_common_vars, "bt", "hr", "rr", "mbp"),
     ph                           = c(l_common_vars, "bt", "hr", "rr", "mbp", "spo2"),
     hemoglobin                   = c(l_common_vars, "bt", "hr", "rr", "mbp", "spo2", "ph"),
-    lactate                      = c(l_common_vars, "bt", "hr", "rr", "mbp", "spo2", "ph", "hemoglobin"),
-    noradrenaline                = c(l_common_vars, "bt", "hr", "rr", "mbp", "spo2", "ph", "hemoglobin", "lactate"),
-    adrenaline                   = c(l_common_vars, "bt", "hr", "rr", "mbp", "spo2", "ph", "hemoglobin", "lactate", "noradrenaline"),
-    dopamine                     = c(l_common_vars, "bt", "hr", "rr", "mbp", "spo2", "ph", "hemoglobin", "lactate", "noradrenaline", "adrenaline"),
-    vasopressin                  = c(l_common_vars, "bt", "hr", "rr", "mbp", "spo2", "ph", "hemoglobin", "lactate", "noradrenaline", "adrenaline", "dopamine"),
-    label_mechanical_ventilation = c(l_common_vars, "bt", "hr", "rr", "mbp", "spo2", "ph", "hemoglobin", "lactate",
+    pt_inr                       = c(l_common_vars, "bt", "hr", "rr", "mbp", "spo2", "ph", "hemoglobin"),
+    lactate                      = c(l_common_vars, "bt", "hr", "rr", "mbp", "spo2", "ph", "hemoglobin", "pt_inr"),
+    noradrenaline                = c(l_common_vars, "bt", "hr", "rr", "mbp", "spo2", "ph", "hemoglobin", "pt_inr", "lactate"),
+    adrenaline                   = c(l_common_vars, "bt", "hr", "rr", "mbp", "spo2", "ph", "hemoglobin", "pt_inr", "lactate", "noradrenaline"),
+    dopamine                     = c(l_common_vars, "bt", "hr", "rr", "mbp", "spo2", "ph", "hemoglobin", "pt_inr", "lactate", "noradrenaline", "adrenaline"),
+    vasopressin                  = c(l_common_vars, "bt", "hr", "rr", "mbp", "spo2", "ph", "hemoglobin", "pt_inr", "lactate", "noradrenaline", "adrenaline", "dopamine"),
+    label_mechanical_ventilation = c(l_common_vars, "bt", "hr", "rr", "mbp", "spo2", "ph", "hemoglobin", "pt_inr", "lactate",
                                      "noradrenaline", "adrenaline", "dopamine", "vasopressin"),
     label_blood_transfusion      =   a_all_vars
   )
@@ -529,13 +554,14 @@ run_gformula_simulation <- function(df_boot, interventions,
     adrenaline                   = c(l_common_vars, "label_mechanical_ventilation", "vasopressin", "dopamine"),
     noradrenaline                = c(l_common_vars, "label_mechanical_ventilation", "vasopressin", "dopamine", "adrenaline"),
     lactate                      = c(l_common_vars, "label_mechanical_ventilation", "vasopressin", "dopamine", "adrenaline", "noradrenaline"),
-    hemoglobin                   = c(l_common_vars, "label_mechanical_ventilation", "vasopressin", "dopamine", "adrenaline", "noradrenaline", "lactate"),
-    ph                           = c(l_common_vars, "label_mechanical_ventilation", "vasopressin", "dopamine", "adrenaline", "noradrenaline", "lactate", "hemoglobin"),
-    spo2                         = c(l_common_vars, "label_mechanical_ventilation", "vasopressin", "dopamine", "adrenaline", "noradrenaline", "lactate", "hemoglobin", "ph"),
-    mbp                          = c(l_common_vars, "label_mechanical_ventilation", "vasopressin", "dopamine", "adrenaline", "noradrenaline", "lactate", "hemoglobin", "ph", "spo2"),
-    rr                           = c(l_common_vars, "label_mechanical_ventilation", "vasopressin", "dopamine", "adrenaline", "noradrenaline", "lactate", "hemoglobin", "ph", "spo2", "mbp"),
-    hr                           = c(l_common_vars, "label_mechanical_ventilation", "vasopressin", "dopamine", "adrenaline", "noradrenaline", "lactate", "hemoglobin", "ph", "spo2", "mbp", "rr"),
-    bt                           = c(l_common_vars, "label_mechanical_ventilation", "vasopressin", "dopamine", "adrenaline", "noradrenaline", "lactate", "hemoglobin", "ph", "spo2", "mbp", "rr", "hr")
+    pt_inr                       = c(l_common_vars, "label_mechanical_ventilation", "vasopressin", "dopamine", "adrenaline", "noradrenaline", "lactate"),
+    hemoglobin                   = c(l_common_vars, "label_mechanical_ventilation", "vasopressin", "dopamine", "adrenaline", "noradrenaline", "lactate", "pt_inr"),
+    ph                           = c(l_common_vars, "label_mechanical_ventilation", "vasopressin", "dopamine", "adrenaline", "noradrenaline", "lactate", "pt_inr", "hemoglobin"),
+    spo2                         = c(l_common_vars, "label_mechanical_ventilation", "vasopressin", "dopamine", "adrenaline", "noradrenaline", "lactate", "pt_inr", "hemoglobin", "ph"),
+    mbp                          = c(l_common_vars, "label_mechanical_ventilation", "vasopressin", "dopamine", "adrenaline", "noradrenaline", "lactate", "pt_inr", "hemoglobin", "ph", "spo2"),
+    rr                           = c(l_common_vars, "label_mechanical_ventilation", "vasopressin", "dopamine", "adrenaline", "noradrenaline", "lactate", "pt_inr", "hemoglobin", "ph", "spo2", "mbp"),
+    hr                           = c(l_common_vars, "label_mechanical_ventilation", "vasopressin", "dopamine", "adrenaline", "noradrenaline", "lactate", "pt_inr", "hemoglobin", "ph", "spo2", "mbp", "rr"),
+    bt                           = c(l_common_vars, "label_mechanical_ventilation", "vasopressin", "dopamine", "adrenaline", "noradrenaline", "lactate", "pt_inr", "hemoglobin", "ph", "spo2", "mbp", "rr", "hr")
   )
   
   cov_formula_vars <- if (use_cov_inv) {
@@ -613,7 +639,7 @@ get_discharge_model <- function(df) {
   c_static_vars       <- c("age", "I(age^2)", "female", "hospital_id",
                            "infection", "trauma", "circulatory", "digestive", "neoplasms",
                            "neurological", "external_causes", "respiratory", "others",
-                           "acute_coronary_syndrome", "septic_shock")
+                           "acute_coronary_syndrome", "septic_shock", "surgery")
   c_time_varying_vars <- c("bt",         "I(bt^2)",
                            "hr",         "I(hr^2)",
                            "rr",         "I(rr^2)",
@@ -621,6 +647,7 @@ get_discharge_model <- function(df) {
                            "spo2",       "I(spo2^2)",
                            "ph",         "I(ph^2)",
                            "hemoglobin", "I(hemoglobin^2)",
+                           "pt_inr",     "I(pt_inr^2)",
                            "lactate",    "I(lactate^2)",
                            "noradrenaline", "adrenaline", "dopamine", "vasopressin",
                            "label_mechanical_ventilation", "label_blood_transfusion",
