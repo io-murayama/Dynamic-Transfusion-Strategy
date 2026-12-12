@@ -3,7 +3,7 @@ if (!require("dplyr")) install.packages("dplyr")
 library(dplyr)
 
 # Config
-date <- "20251011"
+date <- "20261018"
 time_window_width <- 6
 data_dir <- paste0("./data/", date, "_", time_window_width, "hr/")
 export_dir <- "./data/" # RDataの保存先
@@ -45,8 +45,11 @@ df$external_causes         <- as.integer(df$external_causes)
 df$others                  <- as.integer(df$others)
 df$acute_coronary_syndrome <- as.integer(df$acute_coronary_syndrome)
 df$septic_shock            <- as.integer(df$septic_shock)
+df$surgery                 <- as.integer(df$surgery)
 
 df$label_blood_transfusion <- as.integer(df$label_blood_transfusion)
+df$transfusion_rbc         <- as.integer(df$transfusion_rbc)
+df$transfusion_whole_blood <- as.integer(df$transfusion_whole_blood)
 df$icu_death               <- as.integer(df$icu_death)
 df$icu_discharge_alive     <- as.integer(df$icu_discharge_alive)
 df$survival_after_icu_discharge <- as.integer(df$survival_after_icu_discharge)
@@ -55,12 +58,15 @@ sapply(df, class)
 
 # 本解析に必要な列だけ残す
 columns_to_use <- c(
-  "icu_stay_id", "time_window_index", "age", "female", "hospital_id",
+  "icu_stay_id", "time_window_index", "icu_admission_year",
+  "age", "female", "hospital_id",
   "infection", "trauma", "circulatory", "digestive", "neoplasms",
   "neurological", "external_causes", "respiratory", "others",
-  "acute_coronary_syndrome", "septic_shock", "bt", "hr", "rr", "mbp",
-  "spo2", "hemoglobin", "ph", "lactate", "noradrenaline",
+  "acute_coronary_syndrome", "septic_shock", "surgery", "bt", "hr", "rr", "mbp",
+  "spo2", "hemoglobin", "pt_inr", "ph", "lactate", "noradrenaline",
   "adrenaline", "vasopressin", "dopamine", "label_mechanical_ventilation", "label_blood_transfusion",
+  "transfusion_rbc", "transfusion_whole_blood",
+  "transfusion_rbc_ml", "transfusion_whole_blood_ml",
   "icu_death", "icu_discharge_alive", "survival_after_icu_discharge"
 )
 
