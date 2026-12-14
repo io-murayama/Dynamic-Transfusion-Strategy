@@ -8,22 +8,18 @@ library(grid)
 
 data_dir   <- "./data/"
 output_dir <- "./output/"
-date       <- "20251011"
+date       <- "20261018"
 time_window_width <- 6
 cov_order_label   <- "fwd"
 
 sg_to_plot <- c(
-  all                       = "All patients",
-  age_70_or_older           = "Age ≥ 70",
-  age_under_70              = "Age < 70",
-  age_65_or_older           = "Age ≥ 65",
-  age_under_65              = "Age < 65",
-  high_base_mbp             = "Initial MAP ≥ 65",
-  low_base_mbp              = "Initial MAP < 65",
-  acute_coronary_syndrome   = "ACS",
-  septic_shock              = "Septic shock",
-  admission_2019_or_earlier = "ICU admission ≤ 2019",
-  admission_2020_or_later   = "ICU admission ≥ 2020"
+  all                     = "All patients",
+  age_70_or_older         = "Age ≥ 70",
+  age_under_70            = "Age < 70",
+  high_base_mbp           = "Initial MAP ≥ 65",
+  low_base_mbp            = "Initial MAP < 65",
+  acute_coronary_syndrome = "ACS",
+  septic_shock            = "Septic shock"
 )
 days_to_keep <- c(7, 28)
 sg_keys      <- names(sg_to_plot)
@@ -34,50 +30,35 @@ rows_spec <- tibble(
     "age_header",
     "age_70_or_older",
     "age_under_70",
-    "age_65_or_older",
-    "age_under_65",
     "map_header",
     "high_base_mbp",
     "low_base_mbp",
     "acute_coronary_syndrome",
-    "septic_shock",
-    "year_header",
-    "admission_2019_or_earlier",
-    "admission_2020_or_later"
+    "septic_shock"
   ),
   label = c(
     "All patients",
     "Age",
     "  ≥70 years",
     "  <70 years",
-    "  ≥65 years",
-    "  <65 years",
     "MAP at time zero",
     "  ≥65 mmHg",
     "  <65 mmHg",
     "ACS",
-    "Septic shock",
-    "ICU admission year",
-    "  ≤2019",
-    "  ≥2020"
+    "Septic shock"
   ),
   row_type = c(
     "data",
     "header",
     "data",
     "data",
-    "data",
-    "data",
     "header",
     "data",
     "data",
-    "data",
-    "data",
-    "header",
     "data",
     "data"
   ),
-  row_order = seq_len(14)
+  row_order = seq_len(9)
 )
 
 extract_one_sg <- function(sg, output_dir, date, time_window_width, cov_order_label) {
@@ -123,33 +104,25 @@ n_table <- tibble(
     "all",
     "age_70_or_older",
     "age_under_70",
-    "age_65_or_older",
-    "age_under_65",
     "high_base_mbp",
     "low_base_mbp",
     "acute_coronary_syndrome",
-    "septic_shock",
-    "admission_2019_or_earlier",
-    "admission_2020_or_later"
+    "septic_shock"
   ),
   n_patients = c(
     nrow(df_base),
     nrow(filter(df_base, age >= 70)),
     nrow(filter(df_base, age < 70)),
-    nrow(filter(df_base, age >= 65)),
-    nrow(filter(df_base, age < 65)),
     nrow(filter(df_base, mbp >= 65)),
     nrow(filter(df_base, mbp < 65)),
     nrow(filter(df_base, acute_coronary_syndrome == 1)),
-    nrow(filter(df_base, septic_shock == 1)),
-    nrow(filter(df_base, icu_admission_year <= 2019)),
-    nrow(filter(df_base, icu_admission_year >= 2020))
+    nrow(filter(df_base, septic_shock == 1))
   )
 )
 
 forestplot_input <- rows_spec %>%
   crossing(day = days_to_keep) %>%
-  left_join(n_table, by = "sg_key") %>%                  # ← これを追加
+  left_join(n_table, by = "sg_key") %>%
   left_join(sg_data_long, by = c("sg_key", "day")) %>%
   mutate(
     mort_7 = ifelse(row_type == "data", mort_7, NA_real_),
@@ -256,7 +229,7 @@ for (i in seq_len(nrow(cfg))) {
   out_path <- file.path(output_dir, paste0(date, "_forestplot_day", day, "_", strategy, ".png"))
   out_paths[[i]] <- out_path
   
-  png(out_path, width = 2300, height = 1280, res = 200)
+  png(out_path, width = 2300, height = 820, res = 200)
   
   fp <- forestplot(
     labeltext  = tabletext,
