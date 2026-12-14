@@ -9,7 +9,7 @@ library(patchwork)
 #========================================#
 data_dir   <- './data/'
 output_dir <- './output/'
-date       <- '20251011'
+date       <- '20261018'
 time_window_width <- 6
 cov_order_label <- "fwd"
 
